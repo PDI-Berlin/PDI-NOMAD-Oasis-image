@@ -2,11 +2,13 @@ services:
   # the search engine
   elastic:
     restart: unless-stopped
-    image: docker.elastic.co/elasticsearch/elasticsearch:7.17.28
+    image: docker.elastic.co/elasticsearch/elasticsearch:9.5.0
     container_name: nomad_oasis_elastic
     environment:
-      - ES_JAVA_OPTS=-Xms512m -Xmx512m
+      # Mitigate CVE until the bundled JDK is patched (FAIRmat template PR #328)
+      - ES_JAVA_OPTS=-Xms512m -Xmx512m -XX:-UseBASE64Intrinsics
       - discovery.type=single-node
+      - xpack.security.enabled=false
     volumes:
       - elastic:/usr/share/elasticsearch/data
     healthcheck:
@@ -130,11 +132,12 @@ services:
   # nomad worker (processing)
   worker:
     restart: unless-stopped
-    image: ghcr.io/pdi-berlin/pdi-nomad-oasis-image:v1.4.3.7
+    image: ghcr.io/pdi-berlin/pdi-nomad-oasis-image:v2.0.1.2
     platform: linux/amd64
     environment:
       NOMAD_SERVICE: nomad_oasis_worker
       NOMAD_ELASTIC_HOST: elastic
+      NOMAD_ELASTIC_VERSION: 9
       NOMAD_MONGO_HOST: mongo
       NOMAD_LOGSTASH_HOST: logtransfer
       NOMAD_TEMPORAL_HOST: temporal
@@ -261,14 +264,18 @@ services:
   # nomad app (api + proxy)
   app:
     restart: unless-stopped
-    image: ghcr.io/pdi-berlin/pdi-nomad-oasis-image:v1.4.3.7
+    image: ghcr.io/pdi-berlin/pdi-nomad-oasis-image:v2.0.1.2
     platform: linux/amd64
     container_name: nomad_oasis_app
+    networks:
+      - default
+      - north
     environment:
       NOMAD_SERVICE: nomad_oasis_app
       NOMAD_SERVICES_API_PORT: 443
       NOMAD_FS_EXTERNAL_WORKING_DIRECTORY: "$PWD"
       NOMAD_ELASTIC_HOST: elastic
+      NOMAD_ELASTIC_VERSION: 9
       NOMAD_MONGO_HOST: mongo
       NOMAD_LOGSTASH_HOST: logtransfer
       NOMAD_NORTH_HUB_HOST: north
@@ -305,10 +312,12 @@ services:
     image: ghcr.io/fairmat-nfdi/nomad-north:main
     platform: linux/amd64
     container_name: nomad_oasis_north_pdi
+    networks:
+      - north
     environment:
       NOMAD_API_URL: "http://app:8000/nomad-oasis/api/v1"
       DOCKER_PREFIX: "nomad-oasis-north"
-      DOCKER_NETWORK: "nomad_oasis_network"
+      DOCKER_NETWORK: "nomad_oasis_north_network_pdi"
     env_file:
       - ./.env.north
     volumes:
@@ -336,12 +345,13 @@ services:
   # to enable the logtransfer service run "docker compose --profile with_logtransfer up"
   logtransfer:
     restart: unless-stopped
-    image: ghcr.io/pdi-berlin/pdi-nomad-oasis-image:v1.4.3.7
+    image: ghcr.io/pdi-berlin/pdi-nomad-oasis-image:v2.0.1.2
     platform: linux/amd64
     container_name: nomad_oasis_logtransfer_pdi
     environment:
       NOMAD_SERVICE: nomad_oasis_logtransfer
       NOMAD_ELASTIC_HOST: elastic
+      NOMAD_ELASTIC_VERSION: 9
       NOMAD_MONGO_HOST: mongo
     env_file:
       - ./.env
@@ -359,8 +369,11 @@ services:
   # nomad proxy (a reverse proxy for nomad)
   proxy:
     restart: unless-stopped
-    image: docker.io/nginx:1.31.7-alpine
+    image: docker.io/nginx:1.31.9-alpine
     container_name: nomad_oasis_proxy
+    networks:
+      - default
+      - north
     command: nginx -g 'daemon off;'
     volumes:
       # Shared config
@@ -380,16 +393,18 @@ services:
       worker:
         condition: service_started # TODO: service_healthy
       north:
-        condition: service_healthy
+        condition: service_started
     ports:
       - 80:80
       - 443:443
 
   # jupyterlab image: (this is only used to pull the image, no service is run for this)
   jupyterlab_image:
-    image: ghcr.io/pdi-berlin/pdi-nomad-oasis-image/jupyter:v1.4.3.3
+    image: ghcr.io/pdi-berlin/pdi-nomad-oasis-image/jupyter:v2.0.1.2
     platform: linux/amd64
     container_name: nomad_jupyter_image
+    networks:
+      - north
     pull_policy: always
     entrypoint: ["true"]
     deploy:
@@ -492,7 +507,7 @@ volumes:
   mongo:
     name: "nomad_oasis_mongo"
   elastic:
-    name: "nomad_oasis_elastic"
+    name: "nomad_oasis_elastic_9"
   keycloak:
     name: "nomad_oasis_keycloak"
   postgresql:
@@ -508,3 +523,6 @@ volumes:
 networks:
   default:
     name: nomad_oasis_network_pdi
+  north:
+    # NORTH + user notebooks only (FAIRmat template PR #328)
+    name: nomad_oasis_north_network_pdi
