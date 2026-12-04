@@ -15,7 +15,7 @@ plugins:
     options:
       nomad_north_jupyter.north_tools:jupyter:
         north_tool:
-          image: ghcr.io/pdi-berlin/pdi-nomad-oasis-image/jupyter:main
+          image: ghcr.io/pdi-berlin/pdi-nomad-oasis-image/jupyter:v2.0.1.2
 
 meta:
   deployment: "oasis"
@@ -34,8 +34,7 @@ mongo:
 
 elastic:
   entries_index: nomad_oasis_entries_v1
-  materials_index: nomad_oasis_materials_v1
 
 north:
   enabled: true
-  enable_new_hub_api: false
+  enable_new_hub_api: true
